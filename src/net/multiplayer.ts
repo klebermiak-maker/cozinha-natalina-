@@ -22,7 +22,11 @@ export class MultiplayerClient {
     this.callbacks = callbacks;
   }
 
+  private connectTimeout: number | null = null;
+
   private getWsUrl(): string {
+    const configured = (import.meta.env.VITE_WS_URL as string | undefined)?.trim();
+    if (configured) return configured;
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${proto}//${window.location.host}/ws`;
   }
@@ -52,10 +56,38 @@ export class MultiplayerClient {
     }
 
     this.callbacks.onStatusChange('connecting');
-    const ws = new WebSocket(this.getWsUrl());
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(this.getWsUrl());
+    } catch {
+      this.callbacks.onStatusChange('disconnected');
+      this.callbacks.onError(
+        'Servidor multiplayer WebSocket indisponível nesta hospedagem estática. Configure VITE_WS_URL ou continue jogando no Modo Solo.',
+      );
+      return;
+    }
     this.ws = ws;
 
+    if (this.connectTimeout) window.clearTimeout(this.connectTimeout);
+    this.connectTimeout = window.setTimeout(() => {
+      if (ws.readyState === WebSocket.CONNECTING) {
+        this.intentionallyClosed = true;
+        ws.close();
+        this.callbacks.onStatusChange('disconnected');
+        this.callbacks.onError(
+          'Não foi possível conectar ao servidor WebSocket (na Vercel, defina a variável VITE_WS_URL apontando para o server.ts hospedado).',
+        );
+      }
+    }, 5500);
+
+    let opened = false;
+
     ws.onopen = () => {
+      opened = true;
+      if (this.connectTimeout) {
+        window.clearTimeout(this.connectTimeout);
+        this.connectTimeout = null;
+      }
       this.callbacks.onStatusChange('connected');
       if (this.pendingAction) {
         this.send(this.pendingAction);
@@ -83,8 +115,18 @@ export class MultiplayerClient {
     };
 
     ws.onclose = () => {
+      if (this.connectTimeout) {
+        window.clearTimeout(this.connectTimeout);
+        this.connectTimeout = null;
+      }
       this.ws = null;
       this.callbacks.onStatusChange('disconnected');
+      if (!opened && !this.intentionallyClosed) {
+        this.callbacks.onError(
+          'Servidor multiplayer WebSocket não encontrado neste endereço. Na Vercel, configure VITE_WS_URL apontando para o backend ou jogue no Modo Solo.',
+        );
+        return;
+      }
       if (!this.intentionallyClosed && this.lastRoomCode) {
         this.reconnectTimer = window.setTimeout(() => this.connect(), 2000);
       }

@@ -6,9 +6,11 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  CircleHelp,
   Eye,
   EyeOff,
   Flame,
+  GraduationCap,
   Info,
   Play,
   RotateCcw,
@@ -23,6 +25,8 @@ import {
 import { soundEngine } from './audio/soundEngine.ts';
 import { AvatarCustomizerModal } from './components/AvatarCustomizerModal.tsx';
 import { FractionBar, FractionMath } from './components/FractionDisplay.tsx';
+import { FractionGuideModal } from './components/FractionGuideModal.tsx';
+import { InteractiveTutorialModal } from './components/InteractiveTutorialModal.tsx';
 import { MultiplayerModal } from './components/MultiplayerModal.tsx';
 import { RecipeBookModal } from './components/RecipeBookModal.tsx';
 import {
@@ -49,6 +53,26 @@ import type {
 
 const AVATAR_STORAGE_KEY = 'cozinha_natalina_avatar_v1';
 const COMPLETED_STORAGE_KEY = 'cozinha_natalina_completed_v1';
+const TUTORIAL_STORAGE_KEY = 'cozinha_natalina_tutorial_accepted_v1';
+
+interface TutorialAcceptance {
+  accepted: boolean;
+  acceptedAt: string | null;
+}
+
+function loadTutorialAcceptance(): TutorialAcceptance {
+  try {
+    const raw = localStorage.getItem(TUTORIAL_STORAGE_KEY);
+    if (!raw) return { accepted: false, acceptedAt: null };
+    const parsed = JSON.parse(raw) as Partial<TutorialAcceptance>;
+    return {
+      accepted: Boolean(parsed.accepted),
+      acceptedAt: typeof parsed.acceptedAt === 'string' ? parsed.acceptedAt : null,
+    };
+  } catch {
+    return { accepted: false, acceptedAt: null };
+  }
+}
 
 const DEFAULT_AVATAR: AvatarConfig = {
   name: 'Chef Mirim',
@@ -135,7 +159,10 @@ export default function App() {
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [showVisualGuide, setShowVisualGuide] = useState(true);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('workbench');
-  const [activeModal, setActiveModal] = useState<'recipes' | 'avatar' | 'multiplayer' | null>(null);
+  const [tutorialAcceptance, setTutorialAcceptance] = useState<TutorialAcceptance>(loadTutorialAcceptance);
+  const [activeModal, setActiveModal] = useState<'recipes' | 'guide' | 'tutorial' | 'avatar' | 'multiplayer' | null>(() =>
+    loadTutorialAcceptance().accepted ? null : 'tutorial',
+  );
   const [feedback, setFeedback] = useState<FeedbackMessage | null>(null);
   const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
 
@@ -637,10 +664,31 @@ export default function App() {
     soundEngine.setMuted(next);
   };
 
-  const switchCamera = (preset: CameraPreset) => {
+  const switchCamera = useCallback((preset: CameraPreset) => {
     setCameraPreset(preset);
     sceneRef.current?.setCameraPreset(preset);
-  };
+  }, []);
+
+  const handleAcceptTutorial = useCallback(() => {
+    const record: TutorialAcceptance = {
+      accepted: true,
+      acceptedAt: new Date().toISOString(),
+    };
+    setTutorialAcceptance(record);
+    try {
+      localStorage.setItem(TUTORIAL_STORAGE_KEY, JSON.stringify(record));
+    } catch {
+      // Ignore storage quota issues
+    }
+    setActiveModal(null);
+    switchCamera('workbench');
+    showTimedFeedback({
+      id: `tut_${Date.now()}`,
+      tone: 'success',
+      title: 'Tutorial concluído e leitura confirmada!',
+      detail: 'Agora clique nos medidores 3D na bancada para iniciar sua primeira receita natalina.',
+    });
+  }, [switchCamera, showTimedFeedback]);
 
   const isOverflow =
     phase === 'measuring' &&
@@ -678,13 +726,27 @@ export default function App() {
         </div>
 
         {/* Zone 2: Clean Single-Line Navigation Controls */}
-        <nav className="flex items-center gap-5 text-sm font-medium text-[#d6cec5]">
+        <nav className="flex items-center gap-4 lg:gap-5 text-sm font-medium text-[#d6cec5]">
           <button
             onClick={() => setActiveModal('recipes')}
             className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <BookOpen className="w-4 h-4 text-amber-300" />
-            <span>Receitas BNCC</span>
+            <span>Receitas</span>
+          </button>
+          <button
+            onClick={() => setActiveModal('guide')}
+            className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <GraduationCap className="w-4 h-4 text-amber-300" />
+            <span>Guia BNCC</span>
+          </button>
+          <button
+            onClick={() => setActiveModal('tutorial')}
+            className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <CircleHelp className="w-4 h-4 text-amber-300" />
+            <span>Tutorial</span>
           </button>
           <button
             onClick={() => setActiveModal('avatar')}
@@ -1058,6 +1120,23 @@ export default function App() {
           completedRecipes={completedRecipes}
           onSelectRecipe={handleSelectRecipe}
           onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'guide' && (
+        <FractionGuideModal
+          onPracticeRecipe={handleSelectRecipe}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'tutorial' && (
+        <InteractiveTutorialModal
+          alreadyAccepted={tutorialAcceptance.accepted}
+          acceptedAt={tutorialAcceptance.acceptedAt}
+          onAccept={handleAcceptTutorial}
+          onClose={() => setActiveModal(null)}
+          onFocusCamera={switchCamera}
         />
       )}
 
