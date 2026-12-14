@@ -1,0 +1,6 @@
+{
+  "name": "Cozinha Natalina 3D",
+  "description": "Cozinha virtual 3D interativa para alunos do 3º, 4º e 5º ano aprenderem frações preparando receitas natalinas alinhadas à BNCC, com medidores 3D, sons de liquidificador, temporizador festivo, avatares customizáveis e modo multiplayer em tempo real.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
